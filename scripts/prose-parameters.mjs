@@ -42,8 +42,9 @@ const list = /pub const PARAMETERS: &\[\(&str, Kind\)\] = &\[([\s\S]*?)\];/.exec
 if (!list) throw new Error('PARAMETERS not found in src-tauri/src/args.rs')
 const allowed = new Set([...list.matchAll(/\("([^"]+)",\s*\w+\)/g)].map((m) => m[1]))
 
+// (numeric references: ProSE writes characters beyond ASCII as e.g. &#8212; since OpenMS #11046)
 const unescape = (s) =>
-  s.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  s.replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, n) => String.fromCodePoint(Number(/^x/i.test(n) ? `0${n}` : n))).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
 const attr = (tag, name) => {
   const m = new RegExp(`\\b${name}="([^"]*)"`).exec(tag)
   return m ? unescape(m[1]) : undefined

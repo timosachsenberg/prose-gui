@@ -71,6 +71,16 @@ const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eig
 /** A count that starts a sentence: spelled out up to ten ("Two runs"), else "A total of 24 runs". */
 const leading = (n: number, noun: string) => (n <= 10 ? `${WORDS[n]} ${noun}` : `A total of ${count(n)} ${noun}`)
 /** "the run", "both runs", "all 5 runs", "2 of 5 runs": `n` of the `files` runs. */
+/**
+ * ProSE's warnings about a run's rescoring (ProSEPooling.cpp, ProSERescoring.cpp): the run was scored with a model of
+ * the other runs; with one model of all runs; its PSM FDR was computed over all runs (FDR:PSM_scope auto: many small
+ * runs); the check of the learned model rejected it, or only the models of some folds.
+ */
+const TRANSFERRED_MODEL = /scored with a model trained on the PSMs of/
+const SHARED_MODEL = /inputs share one model|rescored together, with one model|^Automatic pooled PSM/
+const POOLED_PSM_FDR = /^Automatic pooled PSM/
+const REJECTED_MODEL = /sanity check rejected the learned model/
+const REPLACED_FOLDS = /replaced (the learned models of some cross-validation folds|one of the two cross-fitted models)/
 const ofRuns = (n: number, files: number) => (n < files ? `${n} of ${files} runs` : files === 1 ? 'the run' : files === 2 ? 'both runs' : `all ${files} runs`)
 const percent = (q: number) => `${percentNumber(q)}%`
 /** "a", "a and b", "a, b and c". */
@@ -224,7 +234,10 @@ export function methodsSection(input: MethodsInput): MethodsSection {
         ? ' and the m/z values were corrected for the median error measured'
         : recalibrate === 'linear'
           ? ' and the m/z values were corrected by a line fitted to the errors measured'
-          : ''
+          : recalibrate === 'curve'
+            ? // (ProSE fits the curve with a ppm fragment tolerance only, the line otherwise; the precursor by its offset)
+              ` and the m/z values were corrected for the errors measured (fragments by a ${String(p['fragment:mass_tolerance_unit'] ?? 'Da') === 'ppm' ? 'curve' : 'line'} in m/z fitted to them, precursors by the median error)`
+            : ''
     search.push(
       `Before the main search, a calibration pass on a subset of the spectra measured the mass errors: within the tolerances set, the fragment tolerance was narrowed to them where enough confident matches were found${corrected}.`,
     )
@@ -251,11 +264,26 @@ export function methodsSection(input: MethodsInput): MethodsSection {
         (rescored.length < files ? `, for ${ofRuns(rescored.length, files)}` : '') +
         '.',
     )
-    const fallback = rescored.filter((f) => f.percolator?.warning)
+    // what ProSE did for the runs that Percolator could not rescore on their own (its warnings): a model of the other
+    // runs, or one model of all runs; and whether the model that scored the PSMs is the best single feature
+    const warned = (pattern: RegExp) => rescored.filter((f) => pattern.test(f.percolator?.warning ?? ''))
+    const transferred = warned(TRANSFERRED_MODEL)
+    if (transferred.length > 0) {
+      filtering.push(`For ${ofRuns(transferred.length, files)}, which Percolator could not rescore on ${transferred.length === 1 ? 'its' : 'their'} own, the model was trained on the PSMs of the other runs.`)
+    }
+    const shared = warned(SHARED_MODEL)
+    if (shared.length > 0) {
+      filtering.push(`Percolator could rescore none of the runs on its own, so one model was trained on the PSMs of ${ofRuns(shared.length, files)} together.`)
+    }
+    const fallback = warned(REJECTED_MODEL)
     if (fallback.length > 0) {
       filtering.push(
         `For ${ofRuns(fallback.length, files)}, Percolator's check of the learned model on held-out data rejected it, and the PSMs were scored with the best single feature.`,
       )
+    }
+    const folds = warned(REPLACED_FOLDS)
+    if (folds.length > 0) {
+      filtering.push(`For ${ofRuns(folds.length, files)}, Percolator's check on held-out data replaced the models of some cross-validation folds by the best single feature.`)
     }
   }
   const notRescored = s.files.filter((f) => f.percolator && !f.percolator.applied)
@@ -268,7 +296,8 @@ export function methodsSection(input: MethodsInput): MethodsSection {
   } else {
     const groups = rescored.length === 0 && String(p['FDR:PSM_groups'] ?? '') === 'scored_charges' ? ', separately for PSMs scored with different numbers of fragment charges' : ''
     const source = rescored.length > 0 ? 'Percolator q-values' : `q-values from target-decoy competition ${cite('targetDecoy')}${groups}`
-    const perRun = s.proteinFdrApplied ? '' : ', estimated for each run separately'
+    const pooled = rescored.some((f) => POOLED_PSM_FDR.test(f.percolator?.warning ?? '')) || (rescored.length > 0 && String(p['FDR:PSM_scope'] ?? '') === 'pooled')
+    const perRun = pooled ? ', estimated over the PSMs of all runs together' : s.proteinFdrApplied ? '' : ', estimated for each run separately'
     filtering.push(`PSMs were filtered at ${percent(s.psmFdr)} PSM-level FDR (${source}${perRun}).`)
     if (fdrSkipped.length > 0) filtering.push(`For ${ofRuns(fdrSkipped.length, files)}, ProSE reported the PSM FDR as not applied (no decoy PSMs), so their PSMs are not FDR-controlled.`)
     filtering.push('No peptide-level FDR was applied; peptide counts are therefore not FDR-controlled at the peptide level.')

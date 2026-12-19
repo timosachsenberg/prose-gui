@@ -11,8 +11,7 @@
 # 3. It searches the example (<example-dir>: Ecoli_MS2_small.mzML and Ecoli_K12_proteome.fasta, copied into a
 #    folder with a space in its name) from the command line with the example's settings, Percolator and PeptDeep:
 #    it has to end with 0, write the outputs the app reads, rescore with PeptDeep, and find more than 40 target
-#    PSMs at the example's PSM FDR of 2 % (81 with these settings; Percolator's q-values are (decoys + 1) / targets,
-#    so this run reaches 1.2 % at best).
+#    PSMs at the example's PSM FDR of 2 % (75 with these settings).
 #    The same in a folder named 'Größe ü', with the temporary folder there too, has to give the same number
 #    of PSMs.
 # 4. The app starts with --smoke-test (src-tauri/src/lib.rs): once its page has loaded it reports the page

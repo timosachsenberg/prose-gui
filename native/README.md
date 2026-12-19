@@ -159,7 +159,12 @@ methods text say so, and the cases compared with the web app's results switch th
 with the upstream fix for CMake 4.5 (#10904; Boost.Locale 1.91 does not configure with it, which the runner images
 have), `decoy_method keep_termini` keeps the residues of the search enzyme's cleavage rule and P in place instead of K,
 R and P for every enzyme (#10882; Trypsin/P decoys are unchanged), and the vendored Percolator is upstream's 3.09 with
-its new training (#10931; `rescoring:classic_training` brings back the former one; the app does not offer it). The per-input QPX files are in
+its new training (#10931; `rescoring:classic_training` brings back the former one; the app does not offer it). Since develop
+`0331f7ef` (19 Dec, the version of the ProSE paper) `fragment:min_matched_ions` counts all scored ions (#11229), files that
+Percolator cannot model on their own are rescored with a model of the others or of all files (#11227; many small files get
+one PSM FDR, `FDR:PSM_scope auto`, #11252), the m/z can be corrected by a curve (`calibration:recalibrate curve`, #10883;
+the default stays `offset`), and a search of several files post-processes one while it searches the next (#11279); `modifications.json`
+follows that commit's Unimod. The per-input QPX files are in
 `qpx/runs/`; the reader also reads the layout of app 0.1.x (per-input files next to `quantms.*`). CI checks the commit out
 of `OPENMS_REPO` (OpenMS/OpenMS without the file); it never builds from local state. Build it with
 

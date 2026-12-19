@@ -249,16 +249,16 @@ export function keyFigures(f: Fixture): Expected {
   return { psms, peptides, proteins, proteinGroups: groupKeys.size, ms2, spectra, medianAbsPpm }
 }
 
-/** The rows of the Proteins, Peptides and PSMs tabs at their initial filters (contaminants hidden, decoys hidden). */
-export function tabCounts(f: Fixture): { proteins: number; peptides: number; psms: number } {
+/** A PSM whose peptide maps only to contaminants: the tables hide it by default. */
+export const onlyContaminants = (p: OraclePsm) => p.proteins.length > 0 && p.proteins.every((m) => isContaminant(m.accession))
+
+/**
+ * The counts on the Proteins, Peptides and PSMs tabs (contaminants included, as the key figures), and the rows of the
+ * PSMs table at its initial filters (contaminants hidden, decoys hidden).
+ */
+export function tabCounts(f: Fixture): { proteins: number; peptides: number; psms: number; psmRows: number } {
   const k = keyFigures(f)
-  const onlyContaminants = (p: OraclePsm) => p.proteins.length > 0 && p.proteins.every((m) => isContaminant(m.accession))
-  const psms = k.psms.filter((p) => !onlyContaminants(p))
-  return {
-    proteins: [...k.proteins].filter((a) => !isContaminant(a)).length,
-    peptides: new Set(psms.map((p) => p.peptidoform)).size,
-    psms: psms.length,
-  }
+  return { proteins: k.proteins.size, peptides: k.peptides.size, psms: k.psms.length, psmRows: k.psms.filter((p) => !onlyContaminants(p)).length }
 }
 
 /** The sequence coverage of `accession` by the distinct peptides of its target PSMs at the PSM FDR: covered, length. */

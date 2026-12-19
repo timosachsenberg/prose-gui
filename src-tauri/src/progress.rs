@@ -43,6 +43,14 @@
 //! chunks (`Generating peptides...`, `Fragment index built!`) are not reported. Whatever the mode, a line
 //! that is not in the tables gives no event, and the fraction never goes back.
 //!
+//! # Overlapped searches
+//!
+//! Since OpenMS #11279 a search of several files without PeptDeep on 12 threads or more post-processes a file (from its
+//! protein mapping on) while it searches the next one, and says so first: `[ProSE] The post-processing of a file runs
+//! next to the search of the next one, …` (a real run in `tests/fixtures/prose-overlapped-three-files.stdout.txt`).
+//! A post-processing line is then that of the file whose mapping line came last (one per file, in input order): while
+//! a later file is searched it gives no event, as the bar is at the later file.
+//!
 //! # The spectrum view (`-qpx_extended`)
 //!
 //! After the last file's search ProSE prepares the spectrum view of each input, in input order: it reads the
@@ -125,8 +133,10 @@ pub struct ProgressTracker {
     last: Option<(String, i32, f64)>,
     /// The chunks of a chunked search (`Chunk-major` line seen).
     chunks: Option<usize>,
-    /// Chunked searches: the `Mapping n peptides` lines seen (one per file).
+    /// Chunked and overlapped searches: the mapping lines seen (one per file).
     mapped: usize,
+    /// A file's post-processing runs next to the search of the next one.
+    overlapped: bool,
     /// The input whose spectrum view is being prepared, once the files' search is over; `count`: all done.
     view: Option<usize>,
 }
@@ -195,6 +205,7 @@ impl ProgressTracker {
             last: None,
             chunks: None,
             mapped: 0,
+            overlapped: false,
             view: None,
         }
     }
@@ -278,6 +289,11 @@ impl ProgressTracker {
     fn step(&mut self, label: &str, position: f64) -> Option<ProgressUpdate> {
         let file = self.current?;
         self.report(label.to_string(), file as i32, position)
+    }
+
+    /// An overlapped search: the post-processing is still that of a file before the one being searched.
+    fn post_processes_earlier_file(&self) -> bool {
+        self.overlapped && self.current.is_some_and(|file| self.mapped <= file)
     }
 
     /// The current file is done; after the last one come the spectrum views.
@@ -517,6 +533,17 @@ impl ProgressTracker {
         if rest.starts_with("Calibration: scoring") {
             return self.step("Running calibration pass...", 0.2);
         }
+        if rest.starts_with("The post-processing of a file runs next to the search") {
+            self.overlapped = true;
+            return None;
+        }
+        if rest.starts_with("Protein mapping") && self.overlapped {
+            self.mapped += 1;
+        }
+        if self.post_processes_earlier_file() {
+            // (nothing below belongs to the file being searched)
+            return None;
+        }
         if rest.starts_with("Protein mapping") {
             return self.step("Mapping peptides to proteins...", 0.6);
         }
@@ -629,6 +656,39 @@ mod tests {
         let pooling = steps.iter().find(|s| s.0 == POOLING).unwrap();
         assert!((pooling.2 - VIEWS_END).abs() < 1e-9);
         assert!((steps.last().unwrap().2 - REPORT_FRACTION).abs() < 1e-9);
+        assert_monotone(&steps);
+    }
+
+    #[test]
+    fn an_overlapped_search_reports_the_post_processing_of_the_last_file_only() {
+        // real output of the pinned ProSE: the example's run as three inputs, Percolator on, PeptDeep off, 16 threads
+        let names = ["Ecoli_1.mzML", "Ecoli_2.mzML", "Ecoli_3.mzML"];
+        let steps = steps(
+            include_str!("../tests/fixtures/prose-overlapped-three-files.stdout.txt"),
+            &names,
+        );
+        assert_eq!(
+            labels(&steps),
+            [
+                "Searching Ecoli_1.mzML (1 of 3)...",
+                "Building the fragment index...",
+                "Searching Ecoli_1.mzML (1 of 3)...",
+                "Running calibration pass...",
+                "Searching Ecoli_2.mzML (2 of 3)...",
+                "Running calibration pass...",
+                "Searching Ecoli_3.mzML (3 of 3)...",
+                "Running calibration pass...",
+                "Mapping peptides to proteins...",
+                "Rescoring with Percolator...",
+                "Preparing the spectrum view (file 1 of 3)...",
+                "Preparing the spectrum view (file 2 of 3)...",
+                "Preparing the spectrum view (file 3 of 3)...",
+                "Pooling the files...",
+                "Writing the results...",
+            ]
+        );
+        let rescoring = steps.iter().find(|s| s.0.starts_with("Rescoring")).unwrap();
+        assert_eq!(rescoring.1, 2);
         assert_monotone(&steps);
     }
 

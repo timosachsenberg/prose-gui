@@ -253,7 +253,7 @@
   "name": "fragment:query_spectrum",
   "value": "auto",
   "type": "string",
-  "description": "Spectrum used for candidate retrieval. 'raw' queries the fragment index with all positive-intensity peaks, before deisotoping and local/top-N filtering, so that spectra whose matching fragments are not among the retained peaks still get candidates; it costs an additional peak list per spectrum and more fragment matches. 'processed' queries with the scoring peak list. 'auto' uses 'raw' for high-resolution fragments (<= 0.1 Da / <= 100 ppm) and 'processed' otherwise: at low resolution, the unfiltered peaks match many random fragments and crowd out the correct candidates. Scoring always uses the processed spectrum.",
+  "description": "Spectrum used for candidate retrieval. 'raw' queries the fragment index with all positive-intensity peaks, before deisotoping and local/top-N filtering, so that spectra whose matching fragments are not among the retained peaks still get candidates; it costs an additional peak list per spectrum and more fragment matches. 'processed' queries with the scoring peak list. 'auto' uses 'raw' for high-resolution fragments (<= 0.1 Da / <= 100 ppm) and 'processed' otherwise: at low resolution, the unfiltered peaks match many random fragments and crowd out the correct candidates. Scoring always uses the processed spectrum, and a retrieved candidate still needs fragment:min_matched_ions matches among its peaks.",
   "tags": [
    "advanced"
   ],
@@ -267,7 +267,7 @@
   "name": "fragment:min_matched_ions",
   "value": 5,
   "type": "int",
-  "description": "Minimal number of matched ions to report a PSM",
+  "description": "Minimal number of matched fragment ions to report a PSM, counted when the candidate is scored: over all ions of the scoring (including those that fragment:min_ion_index and the fragment m/z range keep out of the fragment index), in the peaks left after peak selection (peaks:window_top, peaks:keep_n), also when the candidate was retrieved with the raw peaks (fragment:query_spectrum). The fragment index only preselects the candidates: the scoring:max_candidates_per_spectrum with the most matched index ions, at least one.",
   "tags": [],
   "min": 0,
   "max": 1000
@@ -285,7 +285,7 @@
   "name": "peaks:keep_n",
   "value": 0,
   "type": "int",
-  "description": "Maximum number of MS2 peaks kept per spectrum (NLargest) before scoring. 0 = auto: a resolution-aware cap (~400 for high-res, ~80 at 0.5 Da, floor 60) that avoids the spurious low-resolution fragment matching which otherwise inflates HyperScore for targets and decoys alike. Set an explicit value to override (e.g. 400 for the legacy behavior).",
+  "description": "Maximum number of MS2 peaks kept per spectrum (NLargest) before scoring. 0 = auto: a resolution-aware cap (~400 for high-res, ~80 at 0.5 Da, floor 60) that avoids the spurious low-resolution fragment matching which otherwise inflates HyperScore for targets and decoys alike. Set an explicit value to override (e.g. 400 for the legacy behavior). fragment:min_matched_ions counts the matches among the kept peaks: a small value (e.g. 25-50) reports fewer PSMs.",
   "tags": [
    "advanced"
   ],
@@ -295,7 +295,7 @@
   "name": "peaks:window_top",
   "value": 20,
   "type": "int",
-  "description": "Maximum number of MS2 peaks kept per 100 Da window (WindowMower) before scoring.",
+  "description": "Maximum number of MS2 peaks kept per 100 Da window (WindowMower) before scoring. fragment:min_matched_ions counts the matches among the kept peaks.",
   "tags": [
    "advanced"
   ],
@@ -901,12 +901,13 @@
   "name": "calibration:recalibrate",
   "value": "offset",
   "type": "string",
-  "description": "Correct the m/z of the spectra by the mass errors the calibration pass measures, before the main search: 'offset' subtracts the median error, 'linear' a line in m/z fitted to the errors (precursor errors against the precursor m/z, fragment errors against the fragment m/z), each per retention-time chunk (calibration:recalibrate_rt_chunks) and interpolated between the chunks; a chunk of the precursor model whose calibration PSMs are mostly false matches (more than a quarter of them decoy hits) takes the model of its neighbours. The precursor m/z and the fragment peaks of the searched MS2 spectra are corrected in place (the candidate retrieval, the scoring and the PSMs' mass errors use the corrected values; a PeakMap passed to the library is corrected too); the PSMs report the observed precursor m/z and their fragment annotations the observed peak m/z. The windows are then derived from the residual errors, with a fragment floor of 5 ppm (0.01 Da) unless calibration:min_fragment_tolerance is set. The co-isolated precursors of a chimeric search, from the same survey scans, are corrected by the precursor model. 'none' measures only.",
+  "description": "Correct the m/z of the spectra by the mass errors the calibration pass measures, before the main search: 'offset' subtracts the median error, 'linear' a line in m/z fitted to the errors (precursor errors against the precursor m/z, fragment errors against the fragment m/z), 'curve' a cubic polynomial in the square root of the fragment m/z, fitted to all peaks within 150 ppm of the fragments of the calibration PSMs (for data whose fragment error varies with m/z by more than the tolerance, e.g. a time-of-flight calibration with too few terms; with a ppm fragment tolerance and the peaks as measured only (fragment:query_spectrum raw, which 'auto' is for high-resolution fragments), otherwise the line; the precursor m/z is corrected as with 'offset'; the curve is measured on the peaks as measured and subtracted from each peak at the m/z it was measured at, a charge-reduced one before its charge reduction; a sample of about 10000 calibration spectra gives a first curve, then all of them are scored again as corrected by the last curve and the curve is fitted again, until it moves by at most 2 ppm where the fragments are (95th percentile), at most three passes; the curve is applied to the searched spectra once, at the end), each per retention-time chunk (calibration:recalibrate_rt_chunks) and interpolated between the chunks (the fragment curve: one per run); a chunk of the precursor model whose calibration PSMs are mostly false matches (more than a quarter of them decoy hits) takes the model of its neighbours. The precursor m/z and the fragment peaks of the searched MS2 spectra are corrected in place (the candidate retrieval, the scoring and the PSMs' mass errors use the corrected values; a PeakMap passed to the library is corrected too); the PSMs report the observed precursor m/z and their fragment annotations the observed peak m/z (with 'curve' the corrected one). The windows are then derived from the residual errors, with a fragment floor of 5 ppm (0.01 Da) unless calibration:min_fragment_tolerance is set. The co-isolated precursors of a chimeric search, from the same survey scans, are corrected by the precursor model. 'none' measures only.",
   "tags": [],
   "validStrings": [
    "none",
    "offset",
-   "linear"
+   "linear",
+   "curve"
   ]
  },
  {
@@ -921,7 +922,7 @@
   "name": "database:chunk_size",
   "value": 0,
   "type": "int",
-  "description": "Split the protein database into chunks of at most this many proteins for fragment index building. 0 = disabled (load entire database at once). Enable for very large databases (e.g. MHC-II immunopeptidomics with variants) that exceed available memory. Each chunk builds its own fragment index; results are merged across chunks before post-processing. Calibration (when enabled) runs on a strided, size-bounded sample of the full decoy-augmented database — sample size is tied to chunk_size so calibration memory respects the same budget as main-search chunks. In multi-file mode (-in a.mzML b.mzML), the chunk-major path builds each chunk's fragment index once and scores all files against it before moving to the next chunk. Note that chunk_size bounds only the fragment-index memory: the chunk-major schedule holds ALL input files' preprocessed MS2 spectra in memory for the whole search, so budget for their sum as well, or split very large cohorts across separate ProSE invocations.",
+  "description": "Split the protein database into chunks of at most this many proteins for fragment index building. 0 = disabled (load entire database at once). Enable for very large databases (e.g. MHC-II immunopeptidomics with variants) that exceed available memory. Each chunk builds its own fragment index. Fragment-index searches merge candidates across chunks before detailed scoring, applying scoring:max_candidates_per_spectrum once per spectrum. Nonspecific peptide-mass searches retain per-chunk scoring. Calibration (when enabled) runs on a strided, size-bounded sample of the full decoy-augmented database — sample size is tied to chunk_size so calibration memory respects the same budget as main-search chunks. In multi-file mode (-in a.mzML b.mzML), the chunk-major path builds each chunk's fragment index once and queries all files against it before moving to the next chunk. Note that chunk_size bounds only the fragment-index memory: the chunk-major schedule holds ALL input files' preprocessed MS2 spectra and retained candidates in memory. Allow about 24 bytes per retained candidate (up to scoring:max_candidates_per_spectrum per spectrum), plus container overhead, or split very large cohorts across separate ProSE invocations.",
   "tags": [],
   "min": 0
  },

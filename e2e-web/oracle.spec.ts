@@ -40,7 +40,7 @@ for (const name of ['example', 'suitability', 'no-decoys', 'mods']) {
     await expect(tab('Peptides')).toHaveText(new RegExp(`^Peptides\\s*${count(tabs.peptides)}$`))
     await expect(tab('PSMs')).toHaveText(new RegExp(`^PSMs\\s*${count(tabs.psms)}$`))
     await openTab(page, 'PSMs')
-    expect(await rowCount(page)).toEqual({ shown: tabs.psms, total: tabs.psms })
+    expect(await rowCount(page)).toEqual({ shown: tabs.psmRows, total: tabs.psms })
   })
 }
 
@@ -119,7 +119,7 @@ test.describe('example', () => {
     const f = await loadFixture('example')
     await openTab(page, 'Proteins')
     // the first rows, and the proteins with two peptides
-    const accessions = [...(await page.getByTestId('results-table').locator('tbody tr td:first-child').allInnerTexts()).slice(0, 4).map((a) => a.trim()), 'VIMSS14264', 'VIMSS16341']
+    const accessions = [...(await page.getByTestId('results-table').locator('tbody tr td:first-child').allInnerTexts()).slice(0, 4).map((a) => a.trim()), 'VIMSS17447', 'VIMSS15879']
     for (const accession of accessions) {
       const c = coverage(f, accession)
       expect(c.length, `${accession} has a sequence`).toBeGreaterThan(0)
@@ -263,7 +263,7 @@ test.describe('example', () => {
 })
 
 /** The PSMs whose ions the tests recompute, of the example unless `fixture` says another: plain and 3+ from the
- * example (whose PSMs at the current pin, OpenMS 38968f6e, have no modification and no charge above 3), a variable
+ * example (whose PSMs at the current pin, OpenMS 0331f7ef, reach charge 4), a variable
  * modification from `mods` (Oxidation (M), 3+: opened at the PSM FDR it was searched with, FDR:PSM 1, since its
  * PSMs have q = 1/3) and the fixed one from `no-decoys` (Carbamidomethyl (C), twice: the example's run without decoys
  * or FDR, whose PSMs are not validated, which the ions do not need). All are searched with a fragment tolerance in

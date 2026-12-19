@@ -108,6 +108,8 @@ const PEPTDEEP_FEATURES = ['ms2_cosine', 'ms2_spectral_angle', 'ms2_pearson', 'm
 const CANDIDATE_FEATURES = ['hyperscore_zscore', 'ln_num_candidates', 'delta_score']
 /** The .pin features of the precursor's m/z: QPX calculated_mz and observed_mz (float32) */
 const MASS_FEATURES = ['CalcMass', 'mass']
+/** The .pin features of ProSE's ion priors, trained on the confident PSMs of the run (other ones with other candidates) */
+const ION_PRIOR_FEATURES = ['ion_prior_llr', 'ion_prior_explained']
 
 /**
  * Percolator's scores of the web app's example with PeptDeep differ from the web app's by up to 1.4e-4: PeptDeep's
@@ -127,6 +129,18 @@ interface Tolerances {
    * without pi0, as the percolator executable's (#10721; the web app's were weighted by pi0).
    */
   qValue?: 'conservative'
+  /**
+   * 'more': a spectrum has more candidates than with the web app's ProSE: since OpenMS #11229 fragment:min_matched_ions
+   * counts all scored ions of a candidate, where the index's matches alone decided before. So the features of a
+   * spectrum's candidates (CANDIDATE_FEATURES) differ: their number never falls, the others are compared no further.
+   */
+  candidates?: 'more'
+  /**
+   * The spectra ("<file> <native ID>") whose best hit is another peptide than the web app's, when the pinned ProSE also
+   * reports PSMs that the web app's does not (the candidates above): the web app's other PSMs, their peptides and
+   * proteins are compared, each with its row here. Without it, the tables have the same rows in the same order.
+   */
+  other?: string[]
 }
 
 /** Each q-value of `actual` is at or above the one of `expected` (NaN only where NaN). */
@@ -177,67 +191,98 @@ function expectTables(t: ResultTables, features: Float64Array, w: Json, names: s
   expect(t.files.map((f) => basename(f))).toEqual(names)
   const p = t.psms
   const wp = w.psms
-  expect(p.count).toBe(wp.count)
-  expect(Array.from(p.file)).toEqual(wp.file)
-  expect(p.nativeId).toEqual(wp.nativeId)
-  expect(Array.from(p.charge)).toEqual(wp.charge)
-  expect(Array.from(p.peptide)).toEqual(wp.peptide)
-  expect(Array.from(p.decoy)).toEqual(wp.decoy)
-  expect(Array.from(p.isotopeError)).toEqual(wp.isotopeError)
-  expectCloseRelative('psms.rt', p.rt, wp.rt, FLOAT32)
-  expectCloseRelative('psms.mz', p.mz, wp.mz, FLOAT32)
+  if (tol.other) {
+    // every PSM of the web app is here, in the web app's order
+    const all = webRows(t, w)
+    expect(all.every((i, k) => i >= 0 && (k === 0 || i > all[k - 1]))).toBe(true)
+    expect(otherPeptide(t, w).map((i) => `${p.file[i]} ${p.nativeId[i]}`)).toEqual(tol.other)
+  } else {
+    expect(p.count).toBe(wp.count)
+    expect(p.nativeId).toEqual(wp.nativeId)
+  }
+  // the PSMs compared: [row here, the web app's row]
+  const pairs = webRows(t, w).flatMap((i, k) => (tol.other?.includes(`${wp.file[k]} ${wp.nativeId[k]}`) ? [] : [[i, k] as const]))
+  expect(pairs.length).toBe(wp.count - (tol.other?.length ?? 0))
+  const here = <T>(a: ArrayLike<T>) => pairs.map(([i]) => a[i])
+  const there = <T>(a: ArrayLike<T>) => pairs.map(([, k]) => a[k])
+  expect(here(p.file)).toEqual(there(wp.file))
+  expect(here(p.nativeId)).toEqual(there(wp.nativeId))
+  expect(here(p.charge)).toEqual(there(wp.charge))
+  expect(here(p.peptide).map((i) => t.peptides.openms[i])).toEqual(there<number>(wp.peptide).map((i) => w.peptides.openms[i]))
+  expect(here(p.decoy)).toEqual(there(wp.decoy))
+  expect(here(p.isotopeError)).toEqual(there(wp.isotopeError))
+  expectCloseRelative('psms.rt', here(p.rt), there(wp.rt), FLOAT32)
+  expectCloseRelative('psms.mz', here(p.mz), there(wp.mz), FLOAT32)
   if (tol.score === 'differs') {
     // Percolator's own scale: finite scores, q-values within the FDR range, PEPs probabilities
     expect(Array.from(p.score).every(Number.isFinite)).toBe(true)
     expect(Array.from(p.qValue).every((q) => q >= 0 && q <= 1)).toBe(true)
     expect(Array.from(p.pep).every((x) => x >= 0 && x <= 1)).toBe(true)
   } else {
-    expectClose('psms.score', p.score, wp.score, tol.score)
-    if (tol.qValue === 'conservative') expectAtLeast('psms.qValue', p.qValue, wp.qValue)
-    else expectClose('psms.qValue', p.qValue, wp.qValue, 1e-6)
-    if (tol.pep !== 'differs') expectClose('psms.pep', p.pep, wp.pep, 1e-6)
+    expectClose('psms.score', here(p.score), there(wp.score), tol.score)
+    if (tol.qValue === 'conservative') expectAtLeast('psms.qValue', here(p.qValue), there(wp.qValue))
+    else expectClose('psms.qValue', here(p.qValue), there(wp.qValue), 1e-6)
+    if (tol.pep !== 'differs') expectClose('psms.pep', here(p.pep), there(wp.pep), 1e-6)
   }
-  expectClose('psms.precursorErrorPpm', p.precursorErrorPpm, wp.precursorErrorPpm, 1e-6)
-  expectClose('psms.deltaMass', p.deltaMass, wp.deltaMass, 1e-6)
+  expectClose('psms.precursorErrorPpm', here(p.precursorErrorPpm), there(wp.precursorErrorPpm), 1e-6)
+  expectClose('psms.deltaMass', here(p.deltaMass), there(wp.deltaMass), 1e-6)
 
   expect(p.featureNames).toEqual(wp.featureNames)
   const n = p.featureNames.length
   expect(features.length).toBe(p.count * n)
   p.featureNames.forEach((name, j) => {
-    const column = (f: ArrayLike<number | null>) => Array.from({ length: p.count }, (_, i) => num(f[i * n + j]))
-    if (MASS_FEATURES.includes(name)) expectCloseRelative(`feature ${name}`, column(features), column(wp.features), FLOAT32)
+    const actual = pairs.map(([i]) => features[i * n + j])
+    const expected = pairs.map(([, k]) => num(wp.features[k * n + j]))
+    if (tol.candidates === 'more' && CANDIDATE_FEATURES.includes(name)) {
+      expect(actual.every((x, i) => Number.isFinite(x) && (name !== 'ln_num_candidates' || x >= expected[i] - 1e-6)), `feature ${name}`).toBe(true)
+    } else if (tol.other && ION_PRIOR_FEATURES.includes(name)) expect(actual.every(Number.isFinite), `feature ${name}`).toBe(true)
+    else if (MASS_FEATURES.includes(name)) expectCloseRelative(`feature ${name}`, actual, expected, FLOAT32)
     // the difference of two float32 m/z: within their precision, a relative 1e-7 of the m/z (2e-4 at m/z 2000)
-    else if (name === 'dm' || name === 'absdm') expectClose(`feature ${name}`, column(features), column(wp.features), 2e-4)
+    else if (name === 'dm' || name === 'absdm') expectClose(`feature ${name}`, actual, expected, 2e-4)
     // the RT error: seconds of the RT calibration's spline over real retention times (the app's example), within 1e-4 s
-    else if (name === 'rt_abs_error') expectClose(`feature ${name}`, column(features), column(wp.features), 1e-4)
-    else expectClose(`feature ${name}`, column(features), column(wp.features), PEPTDEEP_FEATURES.includes(name) ? 1e-5 : 1e-6)
+    else if (name === 'rt_abs_error') expectClose(`feature ${name}`, actual, expected, 1e-4)
+    else expectClose(`feature ${name}`, actual, expected, PEPTDEEP_FEATURES.includes(name) ? 1e-5 : 1e-6)
   })
 
   const pt = t.peptides
   const wt = w.peptides
-  expect(pt.count).toBe(wt.count)
-  expect(pt.openms).toEqual(wt.openms)
-  expect(pt.proforma).toEqual(wt.proforma)
-  expect(pt.sequence).toEqual(wt.sequence)
-  expect(Array.from(pt.decoy)).toEqual(wt.decoy)
-  expect(Array.from(pt.modOffsets)).toEqual(wt.modOffsets)
-  expect(Array.from(pt.modPosition)).toEqual(wt.modPosition)
-  expect(pt.modName).toEqual(wt.modName)
-  expect(Array.from(pt.modUnimod)).toEqual(wt.modUnimod)
-  expectClose('peptides.modMass', pt.modMass, wt.modMass, 1e-6)
-  expect(Array.from(pt.proteinOffsets)).toEqual(wt.proteinOffsets)
-  // proteins by accession: the order of the protein rows may differ (below)
-  expect(Array.from(pt.protein, (r) => t.proteins.accession[r])).toEqual(wt.protein.map((r: number) => w.proteins.accession[r]))
-  expect(Array.from(pt.start)).toEqual(wt.start)
-  expect(Array.from(pt.end)).toEqual(wt.end)
+  if (!tol.other) expect(pt.openms).toEqual(wt.openms)
+  // the peptides of the PSMs compared, each with its row here
+  const compared = new Set(there<number>(wp.peptide))
+  for (let k = 0; k < wt.count; k++) {
+    if (!compared.has(k)) {
+      expect(tol.other, `peptide ${wt.openms[k]} has a PSM`).toBeDefined()
+      continue
+    }
+    const i = pt.openms.indexOf(wt.openms[k])
+    const peptide = (x: typeof pt | Json, accession: string[], row: number) => {
+      const [mf, mt] = [x.modOffsets[row], x.modOffsets[row + 1]]
+      const [pf, to] = [x.proteinOffsets[row], x.proteinOffsets[row + 1]]
+      return {
+        facts: [x.openms[row], x.proforma[row], x.sequence[row], x.decoy[row]],
+        modPosition: Array.from(x.modPosition.slice(mf, mt)),
+        modName: Array.from(x.modName.slice(mf, mt)),
+        modUnimod: Array.from(x.modUnimod.slice(mf, mt)),
+        // proteins by accession: the order of the protein rows may differ (below)
+        protein: Array.from(x.protein.slice(pf, to) as ArrayLike<number>, (r) => accession[r]),
+        start: Array.from(x.start.slice(pf, to)),
+        end: Array.from(x.end.slice(pf, to)),
+      }
+    }
+    expect(peptide(pt, t.proteins.accession, i)).toEqual(peptide(wt, w.proteins.accession, k))
+    expectClose(`modMass of ${wt.openms[k]}`, pt.modMass.slice(pt.modOffsets[i], pt.modOffsets[i + 1]), wt.modMass.slice(wt.modOffsets[k], wt.modOffsets[k + 1]), 1e-6)
+  }
 
   // Proteins: the same rows in another order. The native tool writes the protein hits of the pooled
   // run in the order of the merged idXML, the web app in the order of its result set; both come from
   // hashed containers. Compared by accession, groups as sets of accessions.
   const r = t.proteins
   const wr = w.proteins
-  expect(r.count).toBe(wr.count)
-  expect([...r.accession].sort()).toEqual([...wr.accession].sort())
+  // (but a protein whose only PSMs are those of `other`)
+  const otherPeptides = new Set(wp.peptide.filter((_: number, k: number) => tol.other?.includes(`${wp.file[k]} ${wp.nativeId[k]}`)))
+  const otherProteins = [...otherPeptides].flatMap((k) => wt.protein.slice(wt.proteinOffsets[k as number], wt.proteinOffsets[(k as number) + 1]).map((x: number) => wr.accession[x]))
+  if (tol.other) expect(wr.accession.filter((a: string) => !r.accession.includes(a) && !otherProteins.includes(a))).toEqual([])
+  else expect([...r.accession].sort()).toEqual([...wr.accession].sort())
   const groupOf = (accession: string[], group: ArrayLike<number>) => {
     const members = new Map<number, string[]>()
     accession.forEach((a, i) => members.set(group[i], [...(members.get(group[i]) ?? []), a]))
@@ -247,6 +292,7 @@ function expectTables(t: ResultTables, features: Float64Array, w: Json, names: s
   const webGroups = groupOf(wr.accession, wr.group)
   r.accession.forEach((accession, i) => {
     const k = wr.accession.indexOf(accession)
+    if (k < 0) return // (of a PSM the web app does not report)
     expect(r.description[i], `description of ${accession}`).toBe(wr.description[k])
     expect(r.sequence[i], `sequence of ${accession}`).toBe(wr.sequence[k])
     expect(r.decoy[i], `decoy ${accession}`).toBe(wr.decoy[k])
@@ -261,9 +307,10 @@ function expectTables(t: ResultTables, features: Float64Array, w: Json, names: s
 
 /**
  * ProSEMultiSummary equals the web app's, but for the times and the paths (the app's: the user's files). `index`
- * 'differs': the sizes of the fragment index differ (the app's example: test).
+ * 'differs': the sizes of the fragment index differ (the app's example: test). `psms`: the PSMs of each file, where
+ * they differ from the web app's (the web app's example: test).
  */
-function expectSummary(s: ProSEMultiSummary, w: ProSEMultiSummary, index?: 'differs') {
+function expectSummary(s: ProSEMultiSummary, w: ProSEMultiSummary, index?: 'differs', psms?: { targetPSMs: number; decoyPSMs: number }) {
   expect(s.files.map((f) => basename(f.path))).toEqual(w.files.map((f) => basename(f.path)))
   s.files.forEach((f, i) => {
     const e = w.files[i]
@@ -274,6 +321,7 @@ function expectSummary(s: ProSEMultiSummary, w: ProSEMultiSummary, index?: 'diff
     const app = { ...f, profileSpectra: undefined, chargeOutOfRange: undefined }
     expect({ ...app, path: '', secondsSearch: 0, precursorError: null, fragmentError: null, psmFdrApplied: undefined }).toEqual({
       ...e,
+      ...psms,
       psmFdrApplied: undefined,
       path: '',
       secondsSearch: 0,
@@ -317,15 +365,23 @@ describe('readSearch', () => {
     const { files, asked } = folder(join(fixtures, 'suitability'))
     const { summary, tables, spectra } = await readSearch(files)
 
-    // the counts of the web app's example with PeptDeep: 1,790 target PSMs at 1 % (895 of each replicate)
-    expect(tables.psms.count).toBe(1792)
+    // the web app's example with PeptDeep: 1,790 target PSMs at 1 % (895 of each replicate) and one decoy of each. The
+    // pinned ProSE reports 4 PSMs more of each replicate, 2 targets and 2 decoys: spectra whose candidates match too few
+    // ions of the index, which it scores since OpenMS #11229 (Tolerances.candidates); and the web app's decoy is a target
+    // (below)
+    expect(tables.psms.count).toBe(1800)
     const targets = Array.from(tables.psms.qValue).filter((q, i) => q <= 0.01 && tables.psms.decoy[i] === 0)
-    expect(targets.length).toBe(1790)
+    expect(targets.length).toBe(1796)
     expect(tables.files).toEqual(['/data/DatabaseSuitability_1.mzML', '/data/DatabaseSuitability_2.mzML'])
 
     // (Percolator's scores, q-values and PEPs: the test below)
-    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 'differs' })
-    expectSummary(summary, w.summary)
+    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, {
+      score: 'differs',
+      candidates: 'more',
+      // the target ALPPIAR, where the web app has its decoy AIPPLAR: I for L, so the same mass and score
+      other: ['0 spectrum=502', '1 spectrum=502'],
+    })
+    expectSummary(summary, w.summary, undefined, { targetPSMs: 898, decoyPSMs: 2 })
     expect(summary.files.map((f) => f.path)).toEqual(tables.files)
     // only relative names: the folder's files, and its database with the contaminants
     expect(asked.filter((n) => n.startsWith('/'))).toEqual([])
@@ -339,44 +395,40 @@ describe('readSearch', () => {
 
     // one run of 139 spectra searched as two replicates with the ProSE tool's defaults (since OpenMS #10740: decoys
     // generate with decoy_method keep_termini, the terminal rescoring features; since #10804: the second 13C peak as
-    // a precursor isotope error, precursor:isotope_error_min -2), at the preset's PSM FDR of 1 %: 55 target PSMs of
-    // each and no decoy (the fixture keeps the decoys that pass, -keep_decoys), all with one q-value, 0.3 %. The
-    // same ProSE finds 77 of each and one decoy at 2 % (the example's FDR until app 0.6), and with isotope errors
-    // from -1, as before #10804, 62 of each at 1 % and the same 77 and one decoy at 2 %: the wider isotope range
-    // lowers the count at 1 % (the calibration, on by default since #10804 as well, changes nothing here).
-    expect(tables.psms.count).toBe(110)
-    const targets = Array.from(tables.psms.qValue).filter((q, i) => q <= 0.01 && tables.psms.decoy[i] === 0)
-    expect(targets.length).toBe(110)
+    // a precursor isotope error, precursor:isotope_error_min -2), at its PSM FDR of 2 %: 58 and 59 target PSMs
+    // and no decoy (the fixture keeps the decoys that pass, -keep_decoys). Percolator can model neither replicate on its
+    // own, so ProSE rescores the two together since #11227 and gives each its q-values, (decoys + 1) / targets: 1/58 and
+    // 1/59, so that none passes 1 % (the pins before found 55 of each at 1 %).
+    expect(tables.psms.count).toBe(117)
+    const targets = Array.from(tables.psms.qValue).filter((q, i) => q <= 0.02 && tables.psms.decoy[i] === 0)
+    expect(targets.length).toBe(117)
     expect(Array.from(tables.psms.decoy).filter((d) => d === 1).length).toBe(0)
-    expect(Array.from(tables.psms.qValue).every((q) => q > 0 && q <= 0.01)).toBe(true)
+    expectClose('q-values', tables.psms.qValue, Array.from(tables.psms.file, (f) => 1 / [58, 59][f]), 1e-9)
     expect(tables.files).toEqual(['/data/Ecoli_1.mzML', '/data/Ecoli_2.mzML'])
     // real data: precursor errors of a few ppm (never all 0, as the web app's simulated example)
     const ppm = Array.from(tables.psms.precursorErrorPpm)
     expect(ppm.every((e) => Math.abs(e) < 10)).toBe(true)
     expect(ppm.filter((e) => Math.abs(e) > 1).length).toBeGreaterThan(60)
 
-    // 64 of the web app's 120 PSMs (its older ProSE, at 1 %) are among them, the same in all but Percolator's
-    // scores; the other 56 (28 of each replicate) are not reported: Percolator's ranking differs (its features since
-    // OpenMS #10717, its q-values since #10721, the tool's decoys and terminal features since #10740, the isotope
-    // errors from -2 since #10804, see above; and since the pin of 24 Nov, upstream's Percolator 3.09 (#10931) and
-    // the runner-up hits it trains on with delta_score and hyperscore_zscore of their own (#10895): the PSMs reported
-    // by both pins have the same features, but 19 of the 55 of each file are others than with the pin of 11 Nov,
-    // which had 84 of the web app's; in both, Percolator's check rejects the learned model and scores the PSMs with
-    // its best single feature; rescoring:classic_training, the former training, changes none of them)
+    // 80 of the web app's 120 PSMs (its older ProSE, at 1 %) are among them, the same in all but Percolator's
+    // scores and PeptDeep's predictions (below); the other 40 are not reported: Percolator's ranking differs (its
+    // features since OpenMS #10717, its q-values since #10721, the tool's decoys and terminal features since #10740, the
+    // isotope errors from -2 since #10804, upstream's Percolator 3.09 (#10931), the runner-up hits it trains on (#10895),
+    // one model of both files (#11227); its check still rejects the learned model and scores the PSMs with its best
+    // single feature)
     const p = tables.psms
     const wp = w.tables.psms
     expect(wp.count).toBe(120)
     const rows = webRows(tables, w.tables)
-    expect(rows.filter((i) => i < 0).length).toBe(56)
-    expect(new Set(rows.filter((i) => i >= 0)).size).toBe(64)
+    expect(rows.filter((i) => i < 0).length).toBe(40)
+    expect(new Set(rows.filter((i) => i >= 0)).size).toBe(80)
     // the web app's features, and since #10740 the terminal ones (protein_nterm, met_clipped: the tool's
     // rescoring:terminal_features)
     expect(p.featureNames).toEqual([...wp.featureNames, 'protein_nterm', 'met_clipped'])
     const n = p.featureNames.length
     const wn = wp.featureNames.length
     const features = await featureMatrix({ tables, spectra })
-    // every spectrum of both has the web app's peptide (with the pin of 11 Nov, scan 11479 had C(Carbamidomethyl)ATQIDK,
-    // a candidate of the isotope errors from -2 (#10804), where the web app has EAEEAASK; it no longer passes 1 %)
+    // every spectrum of both has the web app's peptide
     const other = otherPeptide(tables, w.tables)
     expect(other).toEqual([])
     rows.forEach((i, k) => {
@@ -394,9 +446,8 @@ describe('readSearch', () => {
         else if (name === 'dm' || name === 'absdm') expectClose(`${name} of ${label}`, [a], [e], 2e-4)
         // the RT error: the RT calibration's spline, fitted on the PSMs of each search (the web app's: 60 a file); the
         // features of a spectrum's candidates, decoys among them, differ with the tool's decoys (keep_termini, #10740)
-        else if (name !== 'rt_abs_error' && !CANDIDATE_FEATURES.includes(name)) {
-          expectClose(`${name} of ${label}`, [a], [e], PEPTDEEP_FEATURES.includes(name) ? 1e-5 : 1e-6)
-        }
+        // nor PeptDeep's similarities: which charges of a fragment it predicts has one rule since #11029
+        else if (!PEPTDEEP_FEATURES.includes(name) && !CANDIDATE_FEATURES.includes(name)) expectClose(`${name} of ${label}`, [a], [e], 1e-6)
       })
     })
     // A known difference, not of the reader: the native tool indexes the whole database once for both inputs
@@ -404,10 +455,10 @@ describe('readSearch', () => {
     // Neither applied a protein FDR (the fixture asked for none, as the app's example; the web app's for 1 %, which it
     // skipped).
     expect(summary.proteinFdrApplied).toBe(false)
-    expect(summary.psmFdr).toBe(0.01)
+    expect(summary.psmFdr).toBe(0.02)
     expect(summary.files.map((f) => [f.psmFdrApplied, f.targetPSMs, f.decoyPSMs])).toEqual([
-      [true, 55, 0],
-      [true, 55, 0],
+      [true, 58, 0],
+      [true, 59, 0],
     ])
     expect(summary.search!.indexedPeptides).toBeGreaterThan(w.summary.search!.indexedPeptides)
     expect(summary.files.map((f) => f.path)).toEqual(tables.files)
@@ -420,25 +471,33 @@ describe('readSearch', () => {
     // degenerate, and the pinned ProSE's Percolator (develop since #10740: the Newton solver, the runner-up hit of each
     // spectrum among its training rows, pi0; upstream's 3.09 since #10931, its PEPs fitted on the score) learns
     // another one than the web app's older ProSE: its scores are on another scale (even in another order), its PEPs
-    // all but 0 for the targets (at most 7e-10) and 1 for the decoy of each file (the web app's up to 0.45). The
+    // all but 0 (at most 7e-14; the two decoys of each file score like targets; the web app's up to 0.45). The
     // q-values, from target-decoy competition, hardly differ: the same PSMs pass 1 %, and so do the proteins. The
     // reader passes on ProSE's QPX scores.
     const w = web('suitability')
     const { tables } = await readSearch(folder(join(fixtures, 'suitability')).files)
     const p = tables.psms
-    expectClose('psms.qValue', p.qValue, w.tables.psms.qValue, 0.002)
-    const passing = (q: ArrayLike<number | null>, decoy: ArrayLike<number>) => Array.from(q).flatMap((v, i) => (v !== null && v <= 0.01 && !decoy[i] ? [i] : []))
-    expect(passing(p.qValue, p.decoy)).toEqual(passing(w.tables.psms.qValue, w.tables.psms.decoy))
-    expect(Array.from(p.decoy).filter((d) => d === 1).length).toBe(2)
-    expect(Array.from(p.pep).every((x, i) => (p.decoy[i] ? x > 0.99 && x <= 1 : x >= 0 && x < 1e-9))).toBe(true)
+    const wp = w.tables.psms
+    const rows = webRows(tables, w.tables)
+    expectClose('psms.qValue', rows.map((i) => p.qValue[i]), wp.qValue, 0.003)
+    // the web app's targets at 1 % pass here too (the PSMs that only the pinned ProSE reports: the first test)
+    const passes = (q: number | null, decoy: number) => q !== null && q <= 0.01 && !decoy
+    rows.forEach((i, k) => {
+      if (passes(wp.qValue[k], wp.decoy[k])) expect(passes(p.qValue[i], p.decoy[i]), `PSM ${k} of the web app passes`).toBe(true)
+    })
+    expect(Array.from(p.decoy).filter((d) => d === 1).length).toBe(4)
+    expect(Array.from(p.pep).every((x) => x >= 0 && x < 1e-9)).toBe(true)
     expect(Math.max(...(w.tables.psms.pep as number[]))).toBeGreaterThan(0.4)
     const r = tables.proteins
     const wr = w.tables.proteins
     // the proteins' q-values: (decoys + 1) / targets since OpenMS #10874, where the web app's ProSE divided by
-    // targets + 1 (1/48 where the web app has 1/49): never lower than the web app's, and as near as that makes them
+    // targets + 1 (1/48 where the web app has 1/49): never lower than the web app's, and at most one decoy more: the
+    // pinned ProSE has a decoy protein more, of the decoy PSMs that only it reports (the first test)
     r.accession.forEach((accession, i) => {
-      const webQ = wr.qValue[wr.accession.indexOf(accession)] as number
-      expectClose(`proteins.qValue ${accession}`, [r.qValue[i]], [webQ], 0.002)
+      const k = wr.accession.indexOf(accession)
+      if (k < 0) return
+      const webQ = wr.qValue[k] as number
+      expect(r.qValue[i], accession).toBeLessThanOrEqual(webQ + 0.002 + 1 / wr.decoy.filter((d: number) => !d).length)
       expect(r.qValue[i], accession).toBeGreaterThanOrEqual(webQ)
     })
   })
@@ -448,7 +507,7 @@ describe('readSearch', () => {
     const { files, asked } = folder(join(fixtures, 'mods'))
     const { summary, tables, spectra } = await readSearch(files)
     expect(tables.peptides.openms).toContain('IALSRPNVEVVALNDPFITNDYAAYM(Oxidation)FK')
-    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative' })
+    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative', candidates: 'more' })
     // three target PSMs and no decoy PSM: q = 1/3 (the web app's ProSE: 0)
     expect(Array.from(tables.psms.qValue)).toEqual([1 / 3, 1 / 3, 1 / 3])
     expectSummary(summary, w.summary)
@@ -459,7 +518,7 @@ describe('readSearch', () => {
   test('an open search reads as the web app\'s', async () => {
     const w = web('open')
     const { summary, tables, spectra } = await readSearch(folder(join(fixtures, 'open')).files)
-    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative' })
+    expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative', candidates: 'more' })
     expectSummary(summary, w.summary)
     expect(Array.from(tables.psms.deltaMass).some((d) => d > 15)).toBe(true)
 
@@ -518,10 +577,14 @@ describe('peaks and predictions belong to their PSM', () => {
     const { spectra, tables } = await readSearch(files)
     // nothing of the inputs' psm and mz files is read until a PSM is opened
     expect(ranges.filter((r) => !r.name.startsWith('qpx/quantms.'))).toEqual([])
+    const webRow = new Map(webRows(tables, w.tables).map((i, k) => [i, k]))
+    expect(webRow.size).toBe(1792)
     for (let i = 0; i < tables.psms.count; i++) {
       const { spectra: sp, spectrumRow } = await spectra.load(i)
       const s = sp.psmSpectrum[spectrumRow] ?? -1
-      const ws = w.spectra.psmSpectrum[i]
+      const k = webRow.get(i)
+      if (k === undefined) continue // (a PSM that only the pinned ProSE reports)
+      const ws = w.spectra.psmSpectrum[k]
       expect(s >= 0, `row ${i} has peaks`).toBe(ws >= 0)
       expect(peaks(sp, s), `peaks of row ${i}`).toEqual(peaks(w.spectra, ws))
       expectCloseRelative(`precursorMz of row ${i}`, [sp.precursorMz[s]], [w.spectra.precursorMz[ws]], FLOAT32)
@@ -538,7 +601,7 @@ describe('peaks and predictions belong to their PSM', () => {
       'qpx/runs/2__DatabaseSuitability_2.psm.parquet',
       'qpx/runs/2__DatabaseSuitability_2.mz.parquet',
     ])
-    // 896 PSMs and spectra of each input in row groups of 256: 4 of the psm file, 4 of the mz view
+    // 900 PSMs and spectra of each input in row groups of 256: 4 of the psm file, 4 of the mz view
     expect(read.length - tails.length).toBe(16)
   })
 
@@ -550,7 +613,8 @@ describe('peaks and predictions belong to their PSM', () => {
     // (not a spectrum that has another peptide than the web app's: the test above has none)
     const other = otherPeptide(tables, w.tables)
     const shared = webRows(tables, w.tables).flatMap((i, k) => (i < 0 || other.includes(i) ? [] : [[i, k]]))
-    expect(shared.length).toBe(64)
+    expect(shared.length).toBe(80)
+    let [common, all] = [0, 0]
     for (const [i, k] of shared) {
       const { spectra: sp, spectrumRow, predicted, row } = await spectra.load(i)
       const s = sp.psmSpectrum[spectrumRow] ?? -1
@@ -562,10 +626,21 @@ describe('peaks and predictions belong to their PSM', () => {
       const [from, to] = [predicted.psmOffsets[row], predicted.psmOffsets[row + 1]]
       const [wf, wt] = [wp.psmOffsets[k], wp.psmOffsets[k + 1]]
       expect(to - from, `row ${i} has a prediction`).toBeGreaterThan(0)
-      expect(predicted.ion.slice(from, to), `ions of row ${i}`).toEqual(wp.ion.slice(wf, wt))
-      expectClose(`m/z of row ${i}`, predicted.mz.slice(from, to), wp.mz.slice(wf, wt), 1e-3)
-      expectClose(`intensity of row ${i}`, predicted.intensity.slice(from, to), wp.intensity.slice(wf, wt), 1e-5)
+      // since OpenMS #11029 PeptDeep has one rule for the charges of the fragments it predicts: a few ions come or go, and
+      // the collision energy chosen from the spectra is NCE 41 (the web app: 37), so the intensities are others. (With
+      // the web app's: the next test.)
+      const ions = new Map(Array.from({ length: to - from }, (_, j) => [predicted.ion[from + j], from + j]))
+      for (let j = wf; j < wt; j++) {
+        const own = ions.get(wp.ion[j])
+        if (own === undefined) continue
+        common++
+        expectClose(`m/z of ${wp.ion[j]} of row ${i}`, [predicted.mz[own]], [wp.mz[j]], 1e-3)
+        expect(predicted.intensity[own], `intensity of ${wp.ion[j]} of row ${i}`).toBeGreaterThan(0)
+        expect(predicted.intensity[own], `intensity of ${wp.ion[j]} of row ${i}`).toBeLessThanOrEqual(1)
+      }
+      all += wt - wf
     }
+    expect([common, all]).toEqual([1083, 1098])
   })
 
   test('the predictions of each PSM are the web app\'s predictMS2 of its peptide', async () => {
@@ -573,10 +648,14 @@ describe('peaks and predictions belong to their PSM', () => {
     const { spectra, tables } = await readSearch(folder(join(fixtures, 'suitability')).files)
     expect(spectra.predictions).toBe(true)
     const wp = w.predicted
-    for (let i = 0; i < tables.psms.count; i++) {
+    // (not the spectrum of each replicate with another peptide than the web app's)
+    const other = otherPeptide(tables, w.tables)
+    expect(other.length).toBe(2)
+    for (const [k, i] of webRows(tables, w.tables).entries()) {
+      if (other.includes(i)) continue
       const { predicted, row } = await spectra.load(i)
       const [from, to] = [predicted.psmOffsets[row], predicted.psmOffsets[row + 1]]
-      const [wf, wt] = [wp.psmOffsets[i], wp.psmOffsets[i + 1]]
+      const [wf, wt] = [wp.psmOffsets[k], wp.psmOffsets[k + 1]]
       expect(to - from, `row ${i} has a prediction`).toBeGreaterThan(0)
       expect(predicted.ion.slice(from, to), `ions of row ${i}`).toEqual(wp.ion.slice(wf, wt))
       expectClose(`m/z of row ${i}`, predicted.mz.slice(from, to), wp.mz.slice(wf, wt), 1e-3)
@@ -602,7 +681,7 @@ describe('peaks and predictions belong to their PSM', () => {
       await changeRows(dir, 'qpx/runs/1__DatabaseSuitability_1.mz.parquet', (rows) => rows.filter((r) => r.id !== left))
       const { spectra } = await readSearch(folder(dir).files)
       expect((await spectra.load(1)).spectrumRow).toBe(-1)
-      for (const row of [0, 2, 500, 895]) {
+      for (const row of [0, 2, 500, 899]) {
         const [a, b] = [await spectra.load(row), await own.load(row)]
         expect(Array.from(a.spectra.mz.subarray(a.spectra.offsets[a.spectrumRow], a.spectra.offsets[a.spectrumRow + 1]))).toEqual(
           Array.from(b.spectra.mz.subarray(b.spectra.offsets[b.spectrumRow], b.spectra.offsets[b.spectrumRow + 1])),
@@ -629,7 +708,7 @@ describe('peaks and predictions belong to their PSM', () => {
       // as many rows as spectra, in another order: the order of the PSMs gives the wrong rows, the ids the right ones
       await changeRows(dir, 'qpx/runs/2__DatabaseSuitability_2.mz.parquet', (rows) => rows.reverse())
       const { spectra } = await readSearch(folder(dir).files)
-      for (const row of [896, 897, 1500, tables.psms.count - 1]) {
+      for (const row of [900, 901, 1500, tables.psms.count - 1]) {
         const [a, b] = [await spectra.load(row), await own.load(row)]
         const peaks = (l: typeof a) => Array.from(l.spectra.mz.subarray(l.spectra.offsets[l.spectrumRow], l.spectra.offsets[l.spectrumRow + 1]))
         expect(a.spectrumRow).toBeGreaterThanOrEqual(0)
@@ -644,7 +723,7 @@ describe('peaks and predictions belong to their PSM', () => {
       await changeRows(dir, 'qpx/runs/2__DatabaseSuitability_2.mz.parquet', (rows) => rows.reverse())
       const { spectra } = await readSearch(folder(dir).files)
       // (the first PSMs of the input, opened one after the other while the earlier loads still run)
-      const rows = Array.from({ length: 8 }, (_, i) => 896 + i)
+      const rows = Array.from({ length: 8 }, (_, i) => 900 + i)
       const loaded = await Promise.all(rows.map((row) => spectra.load(row)))
       const peaks = (l: (typeof loaded)[number]) =>
         Array.from(l.spectra.mz.subarray(l.spectra.offsets[l.spectrumRow], l.spectra.offsets[l.spectrumRow + 1]))
@@ -670,7 +749,7 @@ describe('peaks and predictions belong to their PSM', () => {
       // the prediction is still the PSM's
       const one = await spectra.load(1)
       expect(one.predicted.psmOffsets[one.row + 1]).toBeGreaterThan(one.predicted.psmOffsets[one.row])
-      for (const row of [0, 2, 500, 895]) {
+      for (const row of [0, 2, 500, 899]) {
         const [a, b] = [await spectra.load(row), await own.load(row)]
         expect(a.spectrumRow, `row ${row}`).toBeGreaterThanOrEqual(0)
         expect(Array.from(a.spectra.mz.subarray(a.spectra.offsets[a.spectrumRow], a.spectra.offsets[a.spectrumRow + 1]))).toEqual(
@@ -731,9 +810,9 @@ describe('peaks and predictions belong to their PSM', () => {
       rmSync(join(dir, 'qpx', 'runs', '2__DatabaseSuitability_2.psm.parquet'))
       cpSync(join(dir, 'qpx', 'quantms.pg.parquet'), join(dir, 'qpx', 'runs', '1__DatabaseSuitability_1.psm.parquet'))
       const { spectra, tables } = await readSearch(folder(dir).files)
-      expect(tables.psms.count).toBe(1792)
+      expect(tables.psms.count).toBe(1800)
       await expect(spectra.load(1000)).rejects.toThrow('qpx/runs/2__DatabaseSuitability_2.psm.parquet does not exist')
-      await expect(spectra.load(0)).rejects.toThrow(/qpx\/runs\/1__DatabaseSuitability_1.psm.parquet: \d+ rows, but qpx\/quantms.psm.parquet has 896 of this input/)
+      await expect(spectra.load(0)).rejects.toThrow(/qpx\/runs\/1__DatabaseSuitability_1.psm.parquet: \d+ rows, but qpx\/quantms.psm.parquet has 900 of this input/)
       await expect(spectra.load(5000)).rejects.toThrow('There is no PSM row 5000.')
       // without its mz view (its spectra could not be read again) a PSM has its prediction, no peaks
       cpSync(join(fixtures, 'suitability', 'qpx', 'runs', '1__DatabaseSuitability_1.psm.parquet'), join(dir, 'qpx', 'runs', '1__DatabaseSuitability_1.psm.parquet'))
@@ -900,10 +979,10 @@ describe('missing and broken files', () => {
       await changeRows(dir, 'qpx/quantms.run.parquet', (rows) => {
         Object.assign(rows[1], { search_status: 'INPUT_FILE_EMPTY', psm_rows: 0n, identified_spectra_count: 0n, decoy_psm_count: 0n })
       })
-      await changeRows(dir, 'qpx/quantms.psm.parquet', (rows) => rows.slice(0, 896))
+      await changeRows(dir, 'qpx/quantms.psm.parquet', (rows) => rows.slice(0, 900))
       rmSync(join(dir, 'qpx', 'runs', `${example[1]}.psm.parquet`))
       const { tables, summary, warnings } = await readSearch(folder(dir).files)
-      expect(tables.psms.count).toBe(896)
+      expect(tables.psms.count).toBe(900)
       expect(Array.from(tables.psms.file).every((f) => f === 0)).toBe(true)
       expect(summary.files.map((f) => f.status)).toEqual(['EXECUTION_OK', 'INPUT_FILE_EMPTY'])
       expect(warnings).toEqual([])
@@ -929,11 +1008,11 @@ describe('missing and broken files', () => {
       await changeRows(dir, 'qpx/quantms.run.parquet', (rows) => {
         rows[1].psm_rows = 0n
       })
-      await changeRows(dir, 'qpx/quantms.psm.parquet', (rows) => rows.slice(0, 896))
+      await changeRows(dir, 'qpx/quantms.psm.parquet', (rows) => rows.slice(0, 900))
       const { tables, warnings } = await readSearch(folder(dir).files)
-      expect(tables.psms.count).toBe(896)
+      expect(tables.psms.count).toBe(900)
       expect(warnings).toEqual([
-        'DatabaseSuitability_2.mzML: ProSE reports 895 target PSMs for it, but its results are not in the search folder, so its PSMs are not shown.',
+        'DatabaseSuitability_2.mzML: ProSE reports 898 target PSMs for it, but its results are not in the search folder, so its PSMs are not shown.',
       ])
     })
   })
@@ -941,7 +1020,7 @@ describe('missing and broken files', () => {
   test('rows that the run view does not account for fail the read', async () => {
     await withCopy('suitability', async (dir) => {
       await changeRows(dir, 'qpx/quantms.psm.parquet', (rows) => rows.slice(0, 1000))
-      await expect(readSearch(folder(dir).files)).rejects.toThrow('qpx/quantms.psm.parquet: 1000 rows, but qpx/quantms.run.parquet gives its inputs 1792.')
+      await expect(readSearch(folder(dir).files)).rejects.toThrow('qpx/quantms.psm.parquet: 1000 rows, but qpx/quantms.run.parquet gives its inputs 1800.')
     })
   })
 
@@ -998,21 +1077,21 @@ describe('missing and broken files', () => {
   test('a search without decoys (no FDR) reads with PSMs without q-values, and says so', async () => {
     // fixtures/no-decoys: the app's example run once, decoys 'ignore', no FDR sent (the app's request then)
     const { tables, summary } = await readSearch(folder(join(fixtures, 'no-decoys')).files)
-    expect(tables.psms.count).toBe(119)
+    expect(tables.psms.count).toBe(118)
     expect(Array.from(tables.psms.qValue).every(Number.isNaN)).toBe(true)
     expect(Array.from(tables.psms.decoy).every((d) => d === 0)).toBe(true)
     expect(tables.proteins.count).toBeGreaterThan(0)
     expect(Array.from(tables.proteins.qValue).every(Number.isNaN)).toBe(true)
     // no FDR requested: the PSM FDR is 0 and not "not applied" (null), the protein FDR not applied
     expect([summary.psmFdr, summary.proteinFdr, summary.proteinFdrApplied]).toEqual([0, 0, false])
-    expect(summary.files.map((f) => [f.psmFdrApplied, f.targetPSMs, f.decoyPSMs])).toEqual([[null, 119, 0]])
+    expect(summary.files.map((f) => [f.psmFdrApplied, f.targetPSMs, f.decoyPSMs])).toEqual([[null, 118, 0]])
     expect(summary.search!.decoyProteins).toBe(0)
     // Percolator needs decoys: it said why it did not rescore
     expect(summary.files[0].percolator).toMatchObject({ applied: false, skipped: expect.stringContaining('No decoy PSMs') })
     // the results: every PSM counts, none is FDR-controlled, and the Overview says why
     const model = buildModel(tables, resolveDesign([input('Ecoli_MS2_small.mzML')]), { showTechReplicates: false, psmFdr: 1, proteinFdr: 1 })
     const figures = keyFigures(model, summary)
-    expect([figures.psms, figures.psmsWithoutFdr, figures.fdrOff]).toEqual([119, 119, true])
+    expect([figures.psms, figures.psmsWithoutFdr, figures.fdrOff]).toEqual([118, 118, true])
     expect(psmFdrFact(summary).value).toBe('off (no decoys)')
     expect(psmFdrNotice(summary)).toMatch(/^The search had no decoys, so ProSE could not estimate an FDR and applied none/)
   })
@@ -1251,7 +1330,7 @@ describe('protein sequences', () => {
       const { files, asked } = folder(dir)
       const { tables, warnings, spectra } = await readSearch(files)
       expect(asked.filter((n) => n.endsWith('.fasta'))).toEqual(['proteins.fasta'])
-      expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative' })
+      expectTables(tables, await featureMatrix({ tables, spectra }), w.tables, w.names, { score: 1e-6, qValue: 'conservative', candidates: 'more' })
       expect(warnings).toEqual([])
     })
   })
@@ -1299,7 +1378,7 @@ async function writeLargeFolder(dir: string, n: number): Promise<void> {
   // them without a dictionary)
   type Score = { score_name: string; score_value: number; higher_better: boolean | null }
   const many = async (file: string) => {
-    const qpx = (await rowsOf(read(file))).slice(0, 896)
+    const qpx = (await rowsOf(read(file))).slice(0, 900)
     return Array.from({ length: n }, (_, i) => {
       const r = qpx[i % qpx.length]
       return {

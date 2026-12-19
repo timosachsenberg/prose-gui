@@ -62,10 +62,10 @@ export const CRAP_PROTEINS = 116
  * the decoys). The shim gives the bundled run under the two names. Its own settings (`settings`), each group of
  * which goes back to the preset's on its own when the example is left (`#leaveExample`): its fragments are measured
  * in the ion trap, so the fragment tolerance is 0.5 Da; it is too small for a protein FDR (about 41 proteins: none
- * would pass 1 %), so the protein FDR is off (0) and its proteins are listed without one. Everything else is the
- * preset's, the PSM FDR of 1 % too: until app 0.6 the example had 2 %, when its PSMs could not pass 1 % (Percolator's
- * q-values as (decoys + 1) / targets left its ~80 PSMs at 1.2 % at best); with the ProSE of the pin since OpenMS
- * d80de8d557 the 55 PSMs of a replicate pass 1 % (q-value 0.3 % with the pin 38968f6e, where 2 % finds 77).
+ * would pass 1 %), so the protein FDR is off (0) and its proteins are listed without one. Its PSM FDR is 2 %, as until
+ * app 0.6: Percolator can model neither replicate on its own, and since OpenMS #11227 ProSE then rescores the files
+ * together and gives each its own q-values, (decoys + 1) / targets. With fewer than 100 target PSMs no file can reach
+ * 1 %; the 58 and 59 PSMs of the two replicates have 1.7 %. Everything else is the preset's.
  */
 export const EXAMPLE = {
   names: ['Ecoli_1.mzML', 'Ecoli_2.mzML'],
@@ -73,6 +73,7 @@ export const EXAMPLE = {
   condition: 'example',
   settings: [
     { label: 'fragment tolerance', parameters: { 'fragment:mass_tolerance': 0.5, 'fragment:mass_tolerance_unit': 'Da' } },
+    { label: 'PSM FDR', parameters: { 'FDR:PSM': 0.02 } },
     { label: 'protein FDR', parameters: { 'FDR:protein': 0 } },
   ],
 } as const
