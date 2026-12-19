@@ -478,6 +478,7 @@ export const FAQ: FaqEntry[] = [
       'The line under the design table states the scope of the FDR, or notes that the files are fractions of one replicate per condition; protein counts change when the same files are split over several searches.',
     causes: [
       'ProSE estimates the PSM FDR per file (with Percolator from its q-values; without it also per fragment-charge group, FDR:PSM_groups) and the protein FDR once over all files of the search.',
+      'With ten or more files, most of them with too few PSMs for an FDR of their own, ProSE computes the PSM FDR over all files together (FDR:PSM_scope auto). Overview › Files then says so; a single file can exceed the FDR.',
       'Separate searches each control their own protein list; putting their lists together does not keep the 1 %.',
       'Fractions are parts of one sample, not replicates: a design with one replicate per condition has none to compare the conditions on.',
     ],

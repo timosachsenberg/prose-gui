@@ -90,7 +90,7 @@ class SearchPlan {
   })
 
   /**
-   * The example's note, a line of its own under the plan (it wraps): its tolerance, its PSM FDR (the preset's 1 %
+   * The example's note, a line of its own under the plan (it wraps): its tolerance, its PSM FDR (2 %
    * unless the user set another) and its protein FDR (off unless the user set one), and why its results list the
    * proteins without a protein FDR and say that Percolator fell back.
    */

@@ -22,3 +22,13 @@ test('with Percolator the PSM FDR is its q-values per file', () => {
     "2 files, 1 search: PSM FDR per file (Percolator's q-values), protein FDR across all files",
   )
 })
+
+test('the PSM FDR across the files: FDR:PSM_scope pooled, or auto with ten files or more', () => {
+  const line = (files: number, scope: string, rescore = true) => scopeLine(files, { 'FDR:PSM_groups': 'scored_charges', 'FDR:PSM_scope': scope, 'FDR:protein': 0 }, false, rescore)
+  expect(line(2, 'pooled')).toBe("2 files, 1 search: PSM FDR across all files (Percolator's q-values), no protein FDR")
+  expect(line(9, 'auto')).toBe("9 files, 1 search: PSM FDR per file (Percolator's q-values), no protein FDR")
+  expect(line(10, 'auto')).toBe("10 files, 1 search: PSM FDR per file, or across all files if most have too few PSMs (Percolator's q-values), no protein FDR")
+  expect(line(24, 'per_file')).toBe("24 files, 1 search: PSM FDR per file (Percolator's q-values), no protein FDR")
+  // the scope is Percolator's only
+  expect(line(24, 'auto', false)).toBe('24 files, 1 search: PSM FDR per file and per fragment-charge group (FDR:PSM_groups), no protein FDR')
+})

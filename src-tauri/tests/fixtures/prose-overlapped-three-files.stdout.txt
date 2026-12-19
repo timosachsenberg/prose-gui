@@ -1,0 +1,95 @@
+[ProSE] The post-processing of a file runs next to the search of the next one, with 9 threads.
+[ProSE] [1/3] Searching /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML
+Generating peptides...
+Collapsed 1237 repeated spans of 67288 before their peptidoforms were generated.
+Sorting peptides...
+done.
+Generating fragments...
+Collapsed 15061 repeated peptidoform occurrences.
+Sorting fragments...
+Creating DB with bucket_size 4096
+Fragment index built!
+[ProSE] open_search=false (precursor tolerance [-10, +10] ppm)
+[ProSE] Calibration: scoring 10 / 139 spectra (top TIC per tenth of the run)...
+[ProSE] [2/3] Searching /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML
+[ProSE] open_search=false (precursor tolerance [-10, +10] ppm)
+[ProSE] Protein mapping from the fragment index: 215 sequences, 207 proteins.
+[ProSE] Ion priors (rich model, all peaks): not trained; 0 + 0 PSMs at q <= 0.01 (halves by scan parity, each scored by the other's model) in 0.000968 s; 237 hits annotated in 0.000403 s; peak lists 36050 peaks of 139 spectra, 0.178263 MiB.
+[ProSE] Rescoring the PSMs with Percolator...
+Computed the PIN features; 0 PSMs skipped (no evidence or unknown TD).
+Rescoring 237 PSMs in-process with 30 features.
+[ProSE] Calibration: scoring 10 / 139 spectra (top TIC per tenth of the run)...
+[ProSE] Closed search mode - per-file modification analysis skipped
+[ProSE] [3/3] Searching /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML
+[ProSE] open_search=false (precursor tolerance [-10, +10] ppm)
+[ProSE] Protein mapping from the fragment index: 215 sequences, 207 proteins.
+[ProSE] Ion priors (rich model, all peaks): not trained; 0 + 0 PSMs at q <= 0.01 (halves by scan parity, each scored by the other's model) in 0.000637 s; 237 hits annotated in 0.000411 s; peak lists 36050 peaks of 139 spectra, 0.178263 MiB.
+[ProSE] Rescoring the PSMs with Percolator...
+Computed the PIN features; 0 PSMs skipped (no evidence or unknown TD).
+Rescoring 237 PSMs in-process with 30 features.
+[ProSE] Calibration: scoring 10 / 139 spectra (top TIC per tenth of the run)...
+[ProSE] Protein mapping from the fragment index: 215 sequences, 207 proteins.
+[ProSE] Ion priors (rich model, all peaks): not trained; 0 + 0 PSMs at q <= 0.01 (halves by scan parity, each scored by the other's model) in 0.00093 s; 237 hits annotated in 0.001009 s; peak lists 36050 peaks of 139 spectra, 0.178263 MiB.
+[ProSE] Rescoring the PSMs with Percolator...
+Computed the PIN features; 0 PSMs skipped (no evidence or unknown TD).
+Rescoring 237 PSMs in-process with 30 features.
+[ProSE] Percolator could not rescore any of the 3 input files on its own: 1__Ecoli_1.mzML (Percolator's sanity check rejected the model learned on it alone), 2__Ecoli_2.mzML (Percolator's sanity check rejected the model learned on it alone), 3__Ecoli_3.mzML (Percolator's sanity check rejected the model learned on it alone)
+<[ProSE] Closed search mode - per-file modification analysis skipped> occurred 3 times
+[ProSE] Rescoring 366 PSMs of all files together.
+Computed the PIN features; 0 PSMs skipped (no evidence or unknown TD).
+Rescoring 711 PSMs in-process with 30 features.
+[ProSE] Peptide-level q-values across the 3 inputs (on the PSMs' PEPs): 0 target peptides at q <= 0.01.
+Found score type q-value to be of type 5
+Found score type MS:1001493 to be of type 3
+Building graph on 243 spectra and 65 proteins.
+  Progress of 'Building graph...':
+
+  -- done [took 0.00 s (CPU), 0.00 s (Wall)] -- 
+  Progress of 'Annotating indistinguishable proteins...':
+
+  -- done [took 0.00 s (CPU), 0.00 s (Wall)] -- 
+<Found score type MS:1001493 to be of type 3> occurred 2 times
+Found 63 connected components.
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML: reading spectra
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML: selecting NCE
+Progress of 'Selecting collision energy...':
+
+-- done [took 1.05 s (CPU), 0.12 s (Wall)] -- 
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML: predicting 68 peptides at NCE 41 (selected)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML: 80 spectra of its PSMs, 21629 of 21629 peaks kept (the 100 most intense per 100 Th and the annotated ones)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/1__Ecoli_1.mzML: writing
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML: reading spectra
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML: selecting NCE
+Progress of 'Selecting collision energy...':
+
+-- done [took 0.86 s (CPU), 0.10 s (Wall)] -- 
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML: predicting 70 peptides at NCE 37 (selected)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML: 82 spectra of its PSMs, 22083 of 22083 peaks kept (the 100 most intense per 100 Th and the annotated ones)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/2__Ecoli_2.mzML: writing
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML: reading spectra
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML: selecting NCE
+Progress of 'Selecting collision energy...':
+
+-- done [took 0.95 s (CPU), 0.10 s (Wall)] -- 
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML: predicting 69 peptides at NCE 41 (selected)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML: 81 spectra of its PSMs, 21835 of 21835 peaks kept (the 100 most intense per 100 Th and the annotated ones)
+-qpx_extended: /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/3__Ecoli_3.mzML: writing
+
+[ProSE] ===================== Search Report =====================
+[ProSE] Database     : /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/database.fasta  (4252 target + 4252 decoy proteins, decoys: generated)
+[ProSE] Config       : Trypsin/P, 2 MC | prec [-10, +10] ppm | frag 0.5 Da | z 2-5 | mode: closed
+[ProSE] Fragment idx : 944678 peptides / 24177815 fragments (build 0.1 s)
+[ProSE] -------------------------------------------------------------
+[ProSE] File                         MS2  Matched     ID%  Peptide    Prot   Decoy
+[ProSE] 1__Ecoli_1.mzML              139       80   57.6%       65      63       0
+[ProSE] 2__Ecoli_2.mzML              139       82   59.0%       66      63       0
+[ProSE] 3__Ecoli_3.mzML              139       81   58.3%       66      64       0
+[ProSE] TOTAL                        417      243   58.3%        -       -       0
+[ProSE] Total time   : total 0.7s | search of the file(s) 0.2s | outputs 0.5s (of which -qpx_extended 0.5s)
+[ProSE] Percolator   : rescored 3 / 3 file(s)
+[ProSE] ------------------------- Outputs ----------------------------
+[ProSE]   merged idXML    -> /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/m.idXML
+[ProSE]   QPX parquet     -> /home/ana/.local/share/org.openms.prose.desktop/searches/7-0.partial/qpx
+[ProSE] ==============================================================
+
+ProSE took 0.76 s (wall), 7.44 s (CPU), 0.45 s (system), 6.99 s (user); Peak Memory Usage: 331 MB.

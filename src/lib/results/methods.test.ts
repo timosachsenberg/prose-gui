@@ -91,11 +91,12 @@ describe('the example search of the pinned ProSE', async () => {
 
   test('says how the PSMs were rescored and filtered, and what was not FDR-controlled', () => {
     expect(filtering).toContain(
-      "PSMs were rescored with Percolator [3] as implemented in OpenMS, on ProSE's PSM features and the fragment-intensity and retention-time predictions of AlphaPeptDeep [4] (MS2 model for QE instruments, NCE 37, chosen from the spectra).",
+      "PSMs were rescored with Percolator [3] as implemented in OpenMS, on ProSE's PSM features and the fragment-intensity and retention-time predictions of AlphaPeptDeep [4] (MS2 model for QE instruments, NCE 41, chosen from the spectra).",
     )
-    // (the fixture's runs are too small for Percolator's learned model)
+    // (the fixture's runs are too small for a model each, and the one of both is rejected: OpenMS #11227)
+    expect(filtering).toContain('Percolator could rescore none of the runs on its own, so one model was trained on the PSMs of both runs together.')
     expect(filtering).toContain("For both runs, Percolator's check of the learned model on held-out data rejected it")
-    expect(filtering).toContain('PSMs were filtered at 1% PSM-level FDR (Percolator q-values, estimated for each run separately).')
+    expect(filtering).toContain('PSMs were filtered at 2% PSM-level FDR (Percolator q-values, estimated for each run separately).')
     expect(filtering).toContain('No peptide-level FDR was applied')
     expect(filtering).toContain('No protein-level FDR was applied; the reported proteins and protein groups are not FDR-controlled.')
     expect(filtering).toContain('The results were inspected with the ProSE desktop app 0.2.1')

@@ -132,7 +132,8 @@ describe("the peptide's detail", () => {
     const q = view.model.tables.psms.qValue
     const shownQ = rows.map((r) => Number(r.querySelector('[data-column="qValue"]')!.textContent))
     expect(shownQ).toEqual([...shownQ].sort((a, b) => a - b))
-    expect(shownQ[0]).toBeCloseTo(Math.min(...psms.map((i) => q[i])), 4)
+    // (shown with two significant digits)
+    expect(shownQ[0]).toBe(Number(Math.min(...psms.map((i) => q[i])).toPrecision(2)))
     rows[1].click()
     expect(calls.onOpenPsm).toHaveBeenCalledTimes(1)
     expect(psms).toContain(calls.onOpenPsm.mock.calls[0][0])

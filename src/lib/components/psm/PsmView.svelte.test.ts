@@ -36,7 +36,7 @@ async function open(parameters: Record<string, unknown> = {}): Promise<OpenResul
     id: 'example',
     createdAt: '2026-11-01T00:00:00Z',
     design: resolveDesign(read.tables.files.map((f, i) => input(basename(f), { condition: 'control', replicate: i + 1 }))),
-    psmFdr: 0.01,
+    psmFdr: 0.02,
     proteinFdr: 0.01,
     settings: { parameters, fixedMods: ['Carbamidomethyl (C)'], database: 'database.fasta', rescore: false, peptdeep: true, contaminants: false },
     outcome: { ...read, seconds: 1 },

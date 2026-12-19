@@ -7,13 +7,11 @@ import { fileURLToPath } from 'node:url'
 
 /** The example's run and FASTA, as the app bundles them (src-tauri/resources/example). */
 /**
- * The PSMs ProSE finds in one copy of the example's run at its settings (1 % PSM FDR), and in the example (two copies):
- * a property of the engine at native/OPENMS_COMMIT (38968f6e), to update with the pin. (66 at the pins before OpenMS
- * #10804, since which the tool also searches a second 13C peak, precursor:isotope_error_min -2: in a run this small
- * the candidates it adds leave 55 at 1 % (77 at 2 %); with -1 the same ProSE finds 62 at 1 % and 77 at 2 %.)
+ * The PSMs ProSE finds in the example (two copies of one run) at its settings (2 % PSM FDR): a property of the engine at
+ * native/OPENMS_COMMIT (0331f7ef), to update with the pin. Percolator can model neither copy on its own, so ProSE
+ * rescores them together since OpenMS #11227: 58 and 59 PSMs, each with its file's q-value of 1/58 and 1/59.
  */
-export const EXAMPLE_RUN_PSMS = 55
-export const EXAMPLE_PSMS = String(2 * EXAMPLE_RUN_PSMS)
+export const EXAMPLE_PSMS = '117'
 export const EXAMPLE_DIR = resolve(fileURLToPath(new URL('../src-tauri/resources/example', import.meta.url)))
 export const EXAMPLE_MZML = join(EXAMPLE_DIR, 'Ecoli_MS2_small.mzML')
 export const EXAMPLE_FASTA = join(EXAMPLE_DIR, 'Ecoli_K12_proteome.fasta')
@@ -207,7 +205,7 @@ export async function showKeyFigures(timeout = 30000) {
 
 /**
  * New search with nothing chosen and the example's own settings set by hand (they end with its files: Start over gives
- * back the preset's): its fragment tolerance, 0.5 Da, and no protein FDR (its PSM FDR is the preset's 1 %).
+ * back the preset's): its fragment tolerance, 0.5 Da, its PSM FDR, 2 %, and no protein FDR.
  */
 export async function exampleSettings() {
   await freshForm()
@@ -216,15 +214,17 @@ export async function exampleSettings() {
   await $('#fragment-tolerance').setValue('0.5')
   await expect($('button[aria-label^="Fragment tolerance unit: Da"]')).toBeExisting()
   await expect($('#fragment-tolerance')).toHaveValue('0.5')
+  await $('#psm-fdr').setValue('2')
   await $('#protein-fdr').setValue('off')
   await $('#fragment-tolerance').click()
-  // (the PSM FDR is the preset's)
-  await expect($('#psm-fdr')).toHaveValue('1')
+  await expect($('#psm-fdr')).toHaveValue('2')
   await expect($('#protein-fdr')).toHaveValue('off')
 }
 
 /** The files of `longSearch`: copies of the example's run, Ecoli_1.mzML … Ecoli_<n>.mzML, in the spec's data folder. */
 export const LONG_SEARCH_FILES = 24
+/** The PSMs of `longSearch`: 91 to 94 in each file, more than in the example's two, as all files train one model. */
+export const LONG_SEARCH_PSMS = 2204
 
 /**
  * A search that is long enough to be cancelled, killed or closed while a file is searched: the example searches in

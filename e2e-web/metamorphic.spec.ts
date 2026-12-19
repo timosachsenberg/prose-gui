@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test'
 import { expect, openFixture, test } from './fixtures'
 import { parseCsv } from './oracle/files'
-import { loadFixture, passesQ, FIXTURE_PSM_FDR } from './oracle/qpx'
+import { loadFixture, onlyContaminants, passesQ, FIXTURE_PSM_FDR } from './oracle/qpx'
 import { exportView, filterText, openPsm, openTab, rowCount } from './oracle/screen'
 
 /** Sets the level's q-value cutoff (its popover in the filter bar) to `percent` %. */
@@ -33,7 +33,8 @@ test('a tighter q-value cutoff never shows more PSMs or peptides, and shows the 
       await setCutoff(page, percent)
       const { shown } = await rowCount(page)
       expect(shown, `${tab} at ${percent} %`).toBeLessThanOrEqual(last)
-      const targets = f.psms.filter((p) => !p.decoy && passesQ(p.q, percent / 100))
+      // (the tables hide the contaminants by default)
+      const targets = f.psms.filter((p) => !p.decoy && passesQ(p.q, percent / 100) && !onlyContaminants(p))
       expect(shown, `${tab} at ${percent} %: the oracle`).toBe(tab === 'PSMs' ? targets.length : new Set(targets.map((p) => p.peptidoform)).size)
       last = shown
     }
@@ -78,13 +79,13 @@ test('filters commute: charge then text equals text then charge, as rows and as 
   await openTab(page, 'PSMs')
   const charge = page.getByTestId('filter-bar').getByRole('group', { name: 'Precursor charges' }).getByRole('button', { name: '2+' })
   await charge.click()
-  await filterText(page, 'VIMSS14264')
+  await filterText(page, 'VIMSS17447')
   const a = await csvRows(page)
   // undo both, then the other order
   await charge.click()
   await filterText(page, '')
-  expect(await rowCount(page)).toEqual({ shown: 110, total: 110 })
-  await filterText(page, 'VIMSS14264')
+  expect(await rowCount(page)).toEqual({ shown: 117, total: 117 })
+  await filterText(page, 'VIMSS17447')
   await charge.click()
   const b = await csvRows(page)
   expect(b.body.length).toBeGreaterThan(0)

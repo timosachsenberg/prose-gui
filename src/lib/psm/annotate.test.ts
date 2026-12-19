@@ -37,6 +37,20 @@ const search = (name: string) => {
   return searches.get(name)!
 }
 
+/** The rows of fixture `name` by the web app's: golden cases name a PSM by its row of the web app's result. */
+const webRows = new Map<string, number[]>()
+async function rowOfWeb(name: string, webRow: number): Promise<number> {
+  if (!webRows.has(name)) {
+    const web = JSON.parse(readFileSync(join(results, `web-${name}.json`), 'utf8')).tables.psms as { file: number[]; nativeId: string[] }
+    const { psms } = (await search(name)).tables
+    const rows = new Map(psms.nativeId.map((id, i) => [`${psms.file[i]} ${id}`, i]))
+    webRows.set(name, web.nativeId.map((id, k) => rows.get(`${web.file[k]} ${id}`) ?? -1))
+  }
+  const row = webRows.get(name)![webRow]
+  expect(row, `the PSM of row ${webRow} of the web app's ${name}`).toBeGreaterThanOrEqual(0)
+  return row
+}
+
 /** The stored peaks of PSM `row` (views of the stored arrays, as the PSM view passes them). */
 async function psmPeaks(r: SearchResult, row: number): Promise<{ mz: Float32Array; intensity: Float32Array }> {
   const { spectra, spectrumRow } = await r.spectra.load(row)
@@ -89,11 +103,12 @@ async function expectGolden(golden: Golden) {
       let intensity: ArrayLike<number>
       if ('fixture' in c.spectrum) {
         const r = await search(c.spectrum.fixture)
-        ;({ mz, intensity } = await psmPeaks(r, c.spectrum.row))
+        const row = await rowOfWeb(c.spectrum.fixture, c.spectrum.row)
+        ;({ mz, intensity } = await psmPeaks(r, row))
         expect(mz.length, `${c.name}: the PSM's peaks`).toBe(c.spectrum.peaks)
         // the PSM's own peptide and charge (the variants change the peptide)
         if (/^(example|mods) \d+ (options|precursor)/.test(c.name)) {
-          expect(r.tables.peptides.openms[r.tables.psms.peptide[c.spectrum.row]], `${c.name}: peptide`).toBe(c.peptide)
+          expect(r.tables.peptides.openms[r.tables.psms.peptide[row]], `${c.name}: peptide`).toBe(c.peptide)
         }
       } else {
         // float32 as stored, or doubles (plain arrays) where the case is about float precision

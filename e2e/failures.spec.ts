@@ -6,9 +6,8 @@ import { dirname, join } from 'node:path'
 import {
   appReady,
   clearSearches,
-  EXAMPLE_RUN_PSMS,
   goTo,
-  LONG_SEARCH_FILES,
+  LONG_SEARCH_PSMS,
   proseProcesses,
   resultsId,
   searchesDir,
@@ -48,8 +47,7 @@ async function nextSearchRuns() {
   await $('button*=Start search').click()
   await waitForResults()
   await showKeyFigures()
-  // each copy of the example's run has its PSMs (EXAMPLE_RUN_PSMS)
-  await expect($('[data-testid="psm-count"]')).toHaveText(expect.stringContaining((EXAMPLE_RUN_PSMS * LONG_SEARCH_FILES).toLocaleString('en-US')))
+  await expect($('[data-testid="psm-count"]')).toHaveText(expect.stringContaining(LONG_SEARCH_PSMS.toLocaleString('en-US')))
   expect(searchFolders().finished).toHaveLength(1)
   expect(searchFolders().partial).toEqual([])
 }
