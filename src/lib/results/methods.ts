@@ -229,14 +229,19 @@ export function methodsSection(input: MethodsInput): MethodsSection {
     // calibration:precursor_sigma_factor is set, and never beyond the tolerances set; with too few confident matches
     // it keeps them. The m/z values are corrected only with calibration:recalibrate.)
     const recalibrate = String(p['calibration:recalibrate'] ?? 'none')
+    // ProSE fits the curve only with a ppm fragment tolerance and the peaks as measured (fragment:query_spectrum 'raw',
+    // which 'auto' is up to 100 ppm), otherwise a line
+    const ppm = String(p['fragment:mass_tolerance_unit'] ?? 'Da') === 'ppm'
+    const query = String(p['fragment:query_spectrum'] ?? 'auto')
+    const curve = ppm && (query === 'raw' || (query === 'auto' && numberOf(p['fragment:mass_tolerance'], 0) <= 100))
     const corrected =
       recalibrate === 'offset'
         ? ' and the m/z values were corrected for the median error measured'
         : recalibrate === 'linear'
           ? ' and the m/z values were corrected by a line fitted to the errors measured'
           : recalibrate === 'curve'
-            ? // (ProSE fits the curve with a ppm fragment tolerance only, the line otherwise; the precursor by its offset)
-              ` and the m/z values were corrected for the errors measured (fragments by a ${String(p['fragment:mass_tolerance_unit'] ?? 'Da') === 'ppm' ? 'curve' : 'line'} in m/z fitted to them, precursors by the median error)`
+            ? // (the precursor by its offset)
+              ` and the m/z values were corrected for the errors measured (fragments by a ${curve ? 'curve' : 'line'} in m/z fitted to them, precursors by the median error)`
             : ''
     search.push(
       `Before the main search, a calibration pass on a subset of the spectra measured the mass errors: within the tolerances set, the fragment tolerance was narrowed to them where enough confident matches were found${corrected}.`,

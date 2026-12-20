@@ -54,6 +54,27 @@ const summary = (over: Partial<Omit<ProSEMultiSummary, 'files'>> & { files?: unk
     ...over,
   }) as unknown as ProSEMultiSummary
 
+test('the fragments are corrected by a curve only with a ppm tolerance and the peaks as measured, otherwise by a line', () => {
+  const fitted = (tolerance: number, unit: string, query?: string) => {
+    const parameters = {
+      'calibration:enabled': true,
+      'calibration:recalibrate': 'curve',
+      'fragment:mass_tolerance': tolerance,
+      'fragment:mass_tolerance_unit': unit,
+      ...(query ? { 'fragment:query_spectrum': query } : {}),
+    }
+    const settings = { database: 'db.fasta', contaminants: false, fixedMods: [], parameters, rescore: true, peptdeep: false }
+    return /fragments by a (curve|line) in/.exec(methodsSection(base({ summary: summary(), settings })).paragraphs.join(' '))?.[1]
+  }
+  expect(fitted(20, 'ppm')).toBe('curve') // fragment:query_spectrum 'auto', the default
+  expect(fitted(20, 'ppm', 'raw')).toBe('curve')
+  expect(fitted(20, 'ppm', 'processed')).toBe('line')
+  expect(fitted(100, 'ppm', 'auto')).toBe('curve')
+  expect(fitted(300, 'ppm', 'auto')).toBe('line')
+  expect(fitted(300, 'ppm', 'raw')).toBe('curve')
+  expect(fitted(0.02, 'Da', 'raw')).toBe('line')
+})
+
 describe('the example search of the pinned ProSE', async () => {
   const read = await fixture('example')
   const methods = methodsSection(

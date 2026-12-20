@@ -29,6 +29,9 @@ test('the PSM FDR across the files: FDR:PSM_scope pooled, or auto with ten files
   expect(line(9, 'auto')).toBe("9 files, 1 search: PSM FDR per file (Percolator's q-values), no protein FDR")
   expect(line(10, 'auto')).toBe("10 files, 1 search: PSM FDR per file, or across all files if most have too few PSMs (Percolator's q-values), no protein FDR")
   expect(line(24, 'per_file')).toBe("24 files, 1 search: PSM FDR per file (Percolator's q-values), no protein FDR")
+  // the app's form has no FDR:PSM_scope: ProSE's default 'auto'
+  expect(scopeLine(10, { 'FDR:PSM_groups': 'scored_charges', 'FDR:protein': 0 }, false, true)).toBe(line(10, 'auto'))
+  expect(scopeLine(9, { 'FDR:PSM_groups': 'scored_charges', 'FDR:protein': 0 }, false, true)).toBe(line(9, 'auto'))
   // the scope is Percolator's only
   expect(line(24, 'auto', false)).toBe('24 files, 1 search: PSM FDR per file and per fragment-charge group (FDR:PSM_groups), no protein FDR')
 })
