@@ -16,8 +16,10 @@ export function scopeLine(files: number, values: Record<string, unknown>, fdrBlo
   if (fdrBlocked) return `${head}: no FDR (no decoys)`
   const groups = values['FDR:PSM_groups']
   // with Percolator the PSM FDR is its q-values per file; FDR:PSM_groups applies to the search engine's scores only
-  const pooled = values['FDR:PSM_scope'] === 'pooled'
-  const mayPool = values['FDR:PSM_scope'] === 'auto' && files >= POOLED_FDR_FILES
+  // (the app has no setting for FDR:PSM_scope, so a search normally leaves it at ProSE's default 'auto')
+  const scope = values['FDR:PSM_scope'] ?? 'auto'
+  const pooled = scope === 'pooled'
+  const mayPool = scope === 'auto' && files >= POOLED_FDR_FILES
   const psm = rescore
     ? pooled
       ? "PSM FDR across all files (Percolator's q-values)"
